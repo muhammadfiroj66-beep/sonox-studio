@@ -15,7 +15,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install dependencies and build web app
         run: |
@@ -25,7 +25,13 @@ jobs:
       - name: Add Capacitor Android
         run: |
           npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
-          npx cap init "SONOX Studio" "com.sonox.studio" --web-dir=dist
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.sonox.studio",
+            "appName": "SONOX Studio",
+            "webDir": "dist"
+          }
+          EOF
           npx cap add android
           npx cap sync android
 
