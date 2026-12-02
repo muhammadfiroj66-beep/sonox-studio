@@ -12,6 +12,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Set up JDK 21
+        id: setup-java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -23,6 +30,8 @@ jobs:
           npm run build
 
       - name: Add Capacitor Android
+        env:
+          JAVA_HOME: ${{ steps.setup-java.outputs.path }}
         run: |
           npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
           cat << 'EOF' > capacitor.config.json
@@ -35,17 +44,13 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-
       - name: Build Debug APK
+        env:
+          JAVA_HOME: ${{ steps.setup-java.outputs.path }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug -Dorg.gradle.java.home="${{ steps.setup-java.outputs.path }}"
 
       - name: Upload SONOX Studio APK
         uses: actions/upload-artifact@v4
