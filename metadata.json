@@ -1,0 +1,6 @@
+{
+  "name": "SONOX Studio",
+  "description": "Multi-track audio mixing console, cinematic scene director, and AI creative studio for songs, vocal remixes, and film dialogue.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
