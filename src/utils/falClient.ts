@@ -1,3 +1,5 @@
+import { VisualStyle } from '../types';
+
 export const FAL_KEY_STORAGE_KEY = 'sonox_fal_api_key';
 
 export type FalEndpoint =
@@ -5,8 +7,57 @@ export type FalEndpoint =
   | 'fal-ai/ace-step/audio-to-audio'
   | 'fal-ai/stable-audio-25/text-to-audio'
   | 'fal-ai/minimax/video-01'
+  | 'fal-ai/minimax/video-01/image-to-video'
   | 'fal-ai/kling-video/v3/pro/text-to-video'
+  | 'fal-ai/kling-video/v3/pro/image-to-video'
   | 'fal-ai/ltx-video';
+
+export function detectVisualStyle(text: string): VisualStyle {
+  const lower = text.toLowerCase();
+  if (
+    lower.includes('3d') ||
+    lower.includes('pixar') ||
+    lower.includes('cgi') ||
+    lower.includes('blender') ||
+    lower.includes('3d animation')
+  ) {
+    return '3D Animation';
+  }
+  if (
+    lower.includes('cartoon') ||
+    lower.includes('2d') ||
+    lower.includes('anime') ||
+    lower.includes('comic') ||
+    lower.includes('illustrated')
+  ) {
+    return '2D Cartoon';
+  }
+  if (
+    lower.includes('ultra realistic') ||
+    lower.includes('photorealistic') ||
+    lower.includes('realistic') ||
+    lower.includes('real life') ||
+    lower.includes('live action') ||
+    lower.includes('dslr')
+  ) {
+    return 'Ultra Realistic';
+  }
+  return 'Cinematic Movie';
+}
+
+export function getVisualStylePromptBoost(style: VisualStyle): string {
+  switch (style) {
+    case '3D Animation':
+      return 'Stylized 3D CGI feature animation, Pixar-grade expressive character facial rigging, rich subsurface scattering, volumetric studio rim light, smooth fluid motion';
+    case '2D Cartoon':
+      return 'Vibrant hand-drawn 2D animated film style, expressive cel-shaded linework, dynamic color palette, smooth traditional frame motion';
+    case 'Ultra Realistic':
+      return 'Ultra realistic live-action 8K photography look, natural skin texture, shallow depth of field, authentic natural lighting, documentary realism';
+    case 'Cinematic Movie':
+    default:
+      return 'Cinematic 35mm film production, anamorphic lens bokeh, dramatic chiaroscuro lighting, rich color grading, steady cinema camera motion';
+  }
+}
 
 export function getSavedFalKey(): string {
   try {
@@ -38,7 +89,7 @@ export async function runFalGeneration<T = Record<string, unknown>>(params: {
   const { endpoint, input, falKey, onStatus } = params;
   const trimmedKey = falKey.trim();
   if (!trimmedKey) {
-    throw new Error('fal.ai API key is required. Open Settings (gear icon) to connect your key.');
+    throw new Error('fal.ai API key is required. Tap the Settings gear icon to save your key.');
   }
 
   onStatus?.('Submitting to fal.ai...');
@@ -67,8 +118,7 @@ export async function runFalGeneration<T = Record<string, unknown>>(params: {
     return submitData as unknown as T;
   }
 
-  // Poll queue status up to ~4 minutes for heavy video models
-  const maxPolls = 120;
+  const maxPolls = 180;
   for (let attempt = 0; attempt < maxPolls; attempt++) {
     await new Promise((r) => setTimeout(r, 2000));
 
@@ -101,7 +151,7 @@ export async function runFalGeneration<T = Record<string, unknown>>(params: {
       const pos = typeof pollData.queue_position === 'number' ? ` (#${pollData.queue_position + 1})` : '';
       onStatus?.(`In Queue${pos}...`);
     } else if (pollData.status === 'IN_PROGRESS') {
-      onStatus?.('Rendering studio output...');
+      onStatus?.('Generating on fal.ai...');
     }
   }
 
