@@ -13,8 +13,8 @@ export class StudioAudioEngine {
   private beatStemBuffer: AudioBuffer | null = null;
   private beatStemSource: AudioBufferSourceNode | null = null;
 
-  // Studio Vocal Clean & Clarity chain toggle
   private vocalEnhanceEnabled = true;
+  private preservePitchEnabled = true;
 
   private isPlaying = false;
   private currentStep = 0;
@@ -35,7 +35,7 @@ export class StudioAudioEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.78;
 
-      // Soft brickwall limiter prevents digital clipping/distortion across all 6 tracks
+      // Soft brickwall limiter prevents digital clipping/distortion across 4-track / 6-track mix
       this.limiter = this.ctx.createDynamicsCompressor();
       this.limiter.threshold.setValueAtTime(-4, this.ctx.currentTime);
       this.limiter.knee.setValueAtTime(8, this.ctx.currentTime);
@@ -63,22 +63,25 @@ export class StudioAudioEngine {
     }
   }
 
-  public async loadAudioFile(file: File): Promise<number> {
+  public async loadAudioBlob(blob: Blob): Promise<{ duration: number; peaks: number[] }> {
     this.ensureContext();
-    const arrayBuffer = await file.arrayBuffer();
+    const arrayBuffer = await blob.arrayBuffer();
     const decoded = await this.ctx!.decodeAudioData(arrayBuffer);
     this.uploadedBuffer = decoded;
     if (this.isPlaying) {
       this.restartUploadedSource();
     }
-    return decoded.duration;
+    return {
+      duration: decoded.duration,
+      peaks: computeWaveformPeaks(decoded, 44),
+    };
   }
 
-  public async loadAudioFromUrl(url: string): Promise<number> {
+  public async loadAudioFromUrl(url: string): Promise<{ duration: number; peaks: number[] }> {
     this.ensureContext();
     const res = await fetch(url);
     if (!res.ok) {
-      throw new Error('Could not fetch generated audio stream.');
+      throw new Error('Could not fetch audio stream.');
     }
     const arrayBuffer = await res.arrayBuffer();
     const decoded = await this.ctx!.decodeAudioData(arrayBuffer);
@@ -86,7 +89,10 @@ export class StudioAudioEngine {
     if (this.isPlaying) {
       this.restartUploadedSource();
     }
-    return decoded.duration;
+    return {
+      duration: decoded.duration,
+      peaks: computeWaveformPeaks(decoded, 44),
+    };
   }
 
   public async loadBeatStemFromUrl(url: string): Promise<number> {
@@ -122,8 +128,22 @@ export class StudioAudioEngine {
     return this.uploadedBuffer !== null;
   }
 
+  public getDurationSec(): number {
+    return Math.max(
+      this.uploadedBuffer?.duration ?? 0,
+      this.beatStemBuffer?.duration ?? 0
+    );
+  }
+
   public setVocalEnhance(enabled: boolean) {
     this.vocalEnhanceEnabled = enabled;
+    if (this.isPlaying && this.uploadedBuffer) {
+      this.restartUploadedSource();
+    }
+  }
+
+  public setPreservePitch(enabled: boolean) {
+    this.preservePitchEnabled = enabled;
     if (this.isPlaying && this.uploadedBuffer) {
       this.restartUploadedSource();
     }
@@ -194,14 +214,6 @@ export class StudioAudioEngine {
     this.currentStep = 0;
   }
 
-  /**
-   * Studio Vocal De-Noise EQ & Compression Chain:
-   * - 90Hz highpass removes room rumble & handling noise
-   * - 260Hz -3dB peaking cut clears boxy phone mic mud
-   * - 3200Hz +3.5dB presence boost brings forward rap diction & vocal tone
-   * - 13.5kHz lowpass tames high-frequency phone hiss
-   * - Gentle 4:1 compressor evens out vocal dynamics cleanly without distortion
-   */
   private connectThroughVocalChain(
     ctx: BaseAudioContext,
     source: AudioNode,
@@ -258,6 +270,7 @@ export class StudioAudioEngine {
     if (!this.ctx || !this.uploadedBuffer || !this.trackGains[0]) return;
     const src = this.ctx.createBufferSource();
     src.buffer = this.uploadedBuffer;
+    src.playbackRate.value = this.preservePitchEnabled ? 1.0 : 1.02;
     src.loop = true;
     this.connectThroughVocalChain(this.ctx, src, this.trackGains[0]);
     src.start(0);
@@ -315,7 +328,6 @@ export class StudioAudioEngine {
     step: number,
     time: number
   ) {
-    // Track 1 (index 0): Clean synthesized vocal lead motif if no file uploaded
     if (!this.uploadedBuffer && gains[0]) {
       const leadNotes = [293.66, 0, 329.63, 349.23, 0, 440, 0, 392, 349.23, 0, 329.63, 0, 293.66, 0, 261.63, 0];
       const freq = leadNotes[step];
@@ -324,7 +336,6 @@ export class StudioAudioEngine {
       }
     }
 
-    // Track 2 (index 1): Built-in groove only if no fal.ai Beat Stem is loaded on Track 2
     if (!this.beatStemBuffer && gains[1]) {
       const isKick =
         this.style === 'Trap' || this.style === 'Desi Hip-Hop/Rap'
@@ -339,7 +350,6 @@ export class StudioAudioEngine {
       if (isHat) this.triggerHat(ctx, gains[1], time);
     }
 
-    // Track 3 (index 2): Bass & Tabla
     if (gains[2]) {
       const bassNotes = [73.42, 0, 73.42, 0, 87.31, 0, 82.41, 0, 73.42, 0, 65.41, 0, 82.41, 0, 98.0, 0];
       const bassFreq = bassNotes[step];
@@ -348,7 +358,7 @@ export class StudioAudioEngine {
       }
       if (
         (this.style === 'Bollywood DJ Remix' ||
-          this.style === 'Tabla & Film' ||
+          this.style === 'Acoustic Film' ||
           this.style === 'Desi Hip-Hop/Rap') &&
         (step === 2 || step === 6 || step === 10 || step === 14)
       ) {
@@ -356,21 +366,18 @@ export class StudioAudioEngine {
       }
     }
 
-    // Track 4 (index 3): Synth & FX
     if (gains[3] && step % 4 === 0) {
       const chordRoots = [293.66, 349.23, 261.63, 329.63];
       const root = chordRoots[Math.floor(step / 4) % 4];
-      const wave: OscillatorType = this.style === 'Lo-Fi Acoustic' ? 'sine' : 'triangle';
+      const wave: OscillatorType = this.style === 'Acoustic Film' ? 'sine' : 'triangle';
       this.triggerFilteredChord(ctx, gains[3], root, time, 0.45, wave);
     }
 
-    // Track 5 (index 4): Backing Harmony Pad
     if (gains[4] && step === 0) {
       this.triggerTone(ctx, gains[4], 220, time, 1.35, 'sine', 0.14);
       this.triggerTone(ctx, gains[4], 329.63, time, 1.35, 'sine', 0.11);
     }
 
-    // Track 6 (index 5): Mastering Shimmer / Echo Accent
     if (gains[5] && (step === 7 || step === 15)) {
       this.triggerTone(ctx, gains[5], 880, time, 0.18, 'sine', 0.08);
     }
@@ -495,14 +502,17 @@ export class StudioAudioEngine {
     });
   }
 
-  public async exportMasterWav(durationSec = 8, targetSampleRate = 44100): Promise<Blob> {
+  public async exportMasterWav(durationSec?: number, targetSampleRate = 44100): Promise<Blob> {
     const longestBuffer = Math.max(
       this.uploadedBuffer?.duration ?? 0,
       this.beatStemBuffer?.duration ?? 0
     );
     const renderDuration =
-      longestBuffer > 0 ? Math.min(Math.max(durationSec, Math.ceil(longestBuffer)), 25) : durationSec;
-    const offline = new OfflineAudioContext(2, targetSampleRate * renderDuration, targetSampleRate);
+      longestBuffer > 0
+        ? Math.max(1, Math.ceil(longestBuffer))
+        : Math.max(8, durationSec ?? 30);
+
+    const offline = new OfflineAudioContext(2, Math.floor(targetSampleRate * renderDuration), targetSampleRate);
 
     const master = offline.createGain();
     master.gain.value = 0.78;
@@ -531,6 +541,7 @@ export class StudioAudioEngine {
       const src = offline.createBufferSource();
       src.buffer = this.uploadedBuffer;
       src.loop = true;
+      src.playbackRate.value = this.preservePitchEnabled ? 1.0 : 1.02;
       this.connectThroughVocalChain(offline, src, gains[0]);
       src.start(0);
     }
@@ -556,10 +567,100 @@ export class StudioAudioEngine {
     return audioBufferToWavBlob(rendered);
   }
 
-  public async exportMixDataUri(maxDurationSec = 10): Promise<string> {
-    const blob = await this.exportMasterWav(maxDurationSec, 22050);
+  public async exportMixDataUri(maxDurationSec = 90): Promise<string> {
+    const fullDur = this.getDurationSec();
+    const targetDur = fullDur > 0 ? Math.min(Math.ceil(fullDur), maxDurationSec) : 30;
+    const blob = await this.renderSegmentWav(0, targetDur, 16000);
     return blobToDataUri(blob);
   }
+
+  public async exportCleanVocalSegmentDataUri(startSec: number, durationSec: number): Promise<string> {
+    const blob = await this.renderSegmentWav(startSec, durationSec, 16000);
+    return blobToDataUri(blob);
+  }
+
+  private async renderSegmentWav(startSec: number, durationSec: number, sampleRate = 16000): Promise<Blob> {
+    const segLen = Math.max(2, Math.ceil(durationSec));
+    const offline = new OfflineAudioContext(1, Math.floor(sampleRate * segLen), sampleRate);
+
+    const master = offline.createGain();
+    master.gain.value = 0.82;
+    master.connect(offline.destination);
+
+    if (this.uploadedBuffer) {
+      const src = offline.createBufferSource();
+      src.buffer = this.uploadedBuffer;
+      src.loop = true;
+      src.playbackRate.value = this.preservePitchEnabled ? 1.0 : 1.02;
+      this.connectThroughVocalChain(offline, src, master);
+      const offset = startSec % Math.max(1, this.uploadedBuffer.duration);
+      src.start(0, offset);
+    } else {
+      const g = offline.createGain();
+      g.gain.value = 0.7;
+      g.connect(master);
+      const secondsPer16th = 60 / this.bpm / 4;
+      let t = 0.02;
+      let step = 0;
+      while (t < segLen - 0.1) {
+        this.scheduleStep(offline, [g, g, g, g, g, g], step, t);
+        t += secondsPer16th;
+        step = (step + 1) % 16;
+      }
+    }
+
+    const rendered = await offline.startRendering();
+    return audioBufferToWavBlob(rendered);
+  }
+
+  public async stitchAudioUrlsToWavBlob(urls: string[]): Promise<Blob> {
+    this.ensureContext();
+    const buffers: AudioBuffer[] = [];
+    for (const url of urls) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Failed to fetch generated audio segment.');
+      const arr = await res.arrayBuffer();
+      const decoded = await this.ctx!.decodeAudioData(arr);
+      buffers.push(decoded);
+    }
+    if (buffers.length === 0) {
+      throw new Error('No audio segments to stitch.');
+    }
+
+    const sampleRate = buffers[0].sampleRate;
+    const channels = Math.max(1, ...buffers.map((b) => b.numberOfChannels));
+    const totalFrames = buffers.reduce((sum, b) => sum + b.length, 0);
+    const offline = new OfflineAudioContext(channels, totalFrames, sampleRate);
+
+    let offsetSamples = 0;
+    for (const buf of buffers) {
+      const src = offline.createBufferSource();
+      src.buffer = buf;
+      src.connect(offline.destination);
+      src.start(offsetSamples / sampleRate);
+      offsetSamples += buf.length;
+    }
+
+    const combined = await offline.startRendering();
+    return audioBufferToWavBlob(combined);
+  }
+}
+
+function computeWaveformPeaks(buffer: AudioBuffer, buckets: number): number[] {
+  const data = buffer.getChannelData(0);
+  const blockSize = Math.max(1, Math.floor(data.length / buckets));
+  const peaks: number[] = [];
+  for (let i = 0; i < buckets; i++) {
+    let max = 0;
+    const start = i * blockSize;
+    const end = Math.min(data.length, start + blockSize);
+    for (let j = start; j < end; j += Math.max(1, Math.floor(blockSize / 32))) {
+      const abs = Math.abs(data[j]);
+      if (abs > max) max = abs;
+    }
+    peaks.push(Math.max(0.14, Math.min(1, max * 1.35)));
+  }
+  return peaks;
 }
 
 function blobToDataUri(blob: Blob): Promise<string> {
