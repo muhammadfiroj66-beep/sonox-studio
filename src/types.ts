@@ -1,33 +1,58 @@
-export type WorkspaceTab = 'home' | 'studio' | 'film' | 'agent' | 'projects';
+export type MobileScreen = 'home' | 'explore' | 'agent' | 'film' | 'studio' | 'files';
 
 export type TrackMode = '4-Track' | '6-Track';
 
 export type RemixStyle =
   | 'Bollywood DJ Remix'
+  | 'Original Studio Master'
+  | 'Acoustic Film'
   | 'Desi Hip-Hop/Rap'
-  | 'Tabla & Film'
-  | 'Trap'
-  | 'Lo-Fi Acoustic'
-  | 'Synthwave';
+  | 'Trap';
 
-export type ProductionFormat = 'Movie' | 'Trailer' | 'Music Video' | 'Ad Video' | 'AI Story';
+export type ProductionFormat = 'Movie' | 'Trailer' | 'Music Video' | 'Ad Video' | 'Social Reel' | 'Kids Lesson' | 'AI Story';
 
-export type VideoModelId =
-  | 'fal-ai/minimax/video-01'
-  | 'fal-ai/kling-video/v3/pro/text-to-video'
-  | 'fal-ai/ltx-video';
+export type VisualStyle = 'Cinematic Movie' | 'Ultra Realistic' | '3D Animation' | '2D Cartoon';
 
-export type AudioModelId =
-  | 'fal-ai/ace-step'
-  | 'fal-ai/stable-audio-25/text-to-audio';
+export type AgentModelChoice = 'kling-v3' | 'minimax-v01' | 'ltx-video' | 'ace-step' | 'stable-audio';
 
 export interface MixerTrack {
   id: number;
   name: string;
   role: string;
   value: number;
+  color: 'purple' | 'amber' | 'cyan' | 'pink' | 'emerald' | 'indigo';
   muted: boolean;
   solo: boolean;
+}
+
+export interface ActorCard {
+  id: string;
+  label: string;
+  photoUrl: string | null;
+  dialogue: string;
+  actionMode: 'talking' | 'singing' | 'dancing';
+}
+
+export interface GeneratedVideoClip {
+  sceneIndex: number;
+  totalScenes: number;
+  actorLabel: string;
+  dialogue: string;
+  videoUrl: string;
+  durationSec: number;
+}
+
+export interface AgentDirectorPlan {
+  remixStyle: RemixStyle;
+  trackMode: TrackMode;
+  bpm: number;
+  studioInstructions: string;
+  sceneTitle: string;
+  sceneDesc: string;
+  visualStyle: VisualStyle;
+  videoFormat: ProductionFormat;
+  dialogue: string;
+  actorDialogues: string[];
 }
 
 export interface RemixArrangement {
@@ -68,7 +93,8 @@ export interface AgentMessage {
   role: 'user' | 'assistant';
   text: string;
   timestamp: string;
-  suggestedTarget?: 'film' | 'studio';
+  attachmentsLabel?: string;
+  plan?: AgentDirectorPlan;
 }
 
 export interface StudioNotification {
@@ -87,6 +113,8 @@ export interface SavedProject {
   createdAt: string;
   mediaKind: 'audio' | 'video' | 'script';
   mediaUrl?: string;
+  videoClips?: string[];
+  thumbnailUrl?: string;
   scriptText?: string;
   bpm?: number;
   style?: string;

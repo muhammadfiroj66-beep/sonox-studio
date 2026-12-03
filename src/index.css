@@ -7,9 +7,13 @@
 }
 
 @layer base {
-  html {
+  html,
+  body {
     font-family: var(--font-sans);
+    background-color: #0D0B14;
+    color: #F4F2FA;
     color-scheme: dark;
+    overscroll-behavior-y: contain;
   }
 
   .tabular-nums {
@@ -17,48 +21,55 @@
   }
 }
 
-/* Tactile console fader styling */
-input[type="range"].studio-fader {
+/* Hide scrollbars on horizontal carousels while keeping smooth scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Colored studio track sliders matching SONOX mixer */
+input[type="range"].sonox-slider {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
 
-input[type="range"].studio-fader::-webkit-slider-runnable-track {
-  height: 6px;
+input[type="range"].sonox-slider::-webkit-slider-runnable-track {
+  height: 5px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.1);
 }
 
-input[type="range"].studio-fader::-webkit-slider-thumb {
+input[type="range"].sonox-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   margin-top: -6px;
-  border-radius: 4px;
-  background: #e5a93c;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-input[type="range"].studio-fader::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
-}
-
-input[type="range"].studio-fader::-moz-range-track {
-  height: 6px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--thumb-color, #a855f7);
+  border: 2px solid #f4f2fa;
+  box-shadow: 0 0 12px var(--thumb-glow, rgba(168, 85, 247, 0.7));
+  transition: transform 120ms ease-out;
 }
 
-input[type="range"].studio-fader::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: #e5a93c;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+input[type="range"].sonox-slider::-webkit-slider-thumb:active {
+  transform: scale(1.15);
+}
+
+input[type="range"].sonox-slider::-moz-range-track {
+  height: 5px;
+  border-radius: 9999px;
+}
+
+input[type="range"].sonox-slider::-moz-range-thumb {
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  background: var(--thumb-color, #a855f7);
+  border: 2px solid #f4f2fa;
+  box-shadow: 0 0 12px var(--thumb-glow, rgba(168, 85, 247, 0.7));
 }
