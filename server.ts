@@ -8,14 +8,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '50mb' }));
 
 const ALLOWED_FAL_ENDPOINTS = new Set([
   'fal-ai/ace-step',
   'fal-ai/ace-step/audio-to-audio',
   'fal-ai/stable-audio-25/text-to-audio',
   'fal-ai/minimax/video-01',
+  'fal-ai/minimax/video-01/image-to-video',
   'fal-ai/kling-video/v3/pro/text-to-video',
+  'fal-ai/kling-video/v3/pro/image-to-video',
   'fal-ai/ltx-video',
 ]);
 
@@ -68,7 +70,7 @@ app.post('/api/fal/submit', async (req, res) => {
     const falKey = getFalKey(req);
     if (!falKey) {
       return res.status(401).json({
-        error: 'No fal.ai API key found. Open Settings (gear icon) and save your fal.ai API key.',
+        error: 'No fal.ai API key found. Tap the Settings gear icon and save your fal.ai API key.',
       });
     }
 
@@ -130,7 +132,7 @@ app.get('/api/fal/status', async (req, res) => {
     const falKey = getFalKey(req);
     if (!falKey) {
       return res.status(401).json({
-        error: 'No fal.ai API key found. Open Settings and save your fal.ai API key.',
+        error: 'No fal.ai API key found. Tap the Settings gear icon and save your fal.ai API key.',
       });
     }
 
@@ -287,7 +289,7 @@ app.post('/api/remix-plan', async (req, res) => {
       contents: `Design a ${trackMode || '4-Track'} audio mix and arrangement plan.\nStyle: ${style || 'Bollywood DJ Remix'}\nSource Audio: ${fileName || 'Vocal Recording'}\nArtist Notes: ${prompt || 'Modern punchy vocal-forward mix with rich low end.'}`,
       config: {
         systemInstruction:
-          'You are an experienced music producer and mastering engineer. Return a practical mix arrangement with realistic BPM (between 72 and 140), musical key, concise producer mix notes, and 6 integer track gain levels (between 30 and 95) corresponding to: 1) Clean Vocals/Rap, 2) Beat/DJ Groove, 3) Bass & Tabla, 4) Synth & FX, 5) Backing Harmony, 6) Mastering & Echo.',
+          'You are an experienced music producer and mastering engineer. Return a practical mix arrangement with realistic BPM (between 72 and 140), musical key, concise producer mix notes, and 6 integer track gain levels (between 30 and 95) corresponding to: 1) Clean Vocals, 2) Bollywood / DJ Beat, 3) Bass & Tabla, 4) Synth & FX, 5) Backing Harmony, 6) Mastering & Echo.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -336,20 +338,74 @@ app.post('/api/agent-chat', async (req, res) => {
 
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
-      contents: `Current Studio Context:\n${context || 'None'}\n\nConversation:\n${historyPrompt}\n\nDirector:`,
+      contents: `Current Studio Context:\n${context || 'None'}\n\nConversation:\n${historyPrompt}\n\nRespond as SONOX AI Director with both a warm conversational reply in the user's exact language and an actionable studio + multi-actor video plan.`,
       config: {
         systemInstruction:
-          'You are the Creative Director inside SONOX Studio—helping independent musicians, rappers, and filmmakers craft Hindi, Hinglish, and English song lyrics, rap hooks, film dialogues, ad scripts, and 4-track/6-track mix ideas. Be concise, practical, and production-focused. Avoid fluff or robotic disclaimers. When writing lyrics or dialogue, format clearly so the creator can immediately copy or send it to the Film or Audio studio.',
+          'You are SONOX AI Director inside SONOX Studio—guiding independent singers, rappers, and filmmakers in Hindi, Hinglish, or English. Always reply warmly in the EXACT same language, script, and tone as the creator\'s latest message (e.g., if they write in Hinglish, reply in natural Hinglish; if Hindi Devanagari, reply in Hindi; if English, reply in warm English). In your conversational reply, clearly confirm: (1) how their vocal audio will be noise-cleaned and studio-enhanced while strictly preserving their original singing tune/melody and rap flow, (2) how the 4-Track or 6-Track beat & DJ remix will be built around their voice, and (3) how their photo(s) and scene will be turned into video with the automatically matched visual style (Cinematic Movie, Ultra Realistic, 3D Animation, or 2D Cartoon). Keep the reply concise (3-5 friendly sentences) and populate every field in the structured plan JSON accurately.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            reply: { type: Type.STRING },
+            plan: {
+              type: Type.OBJECT,
+              properties: {
+                remixStyle: {
+                  type: Type.STRING,
+                  description:
+                    'Must be one of: "Bollywood DJ Remix", "Original Studio Master", "Acoustic Film", "Desi Hip-Hop/Rap", "Trap"',
+                },
+                trackMode: {
+                  type: Type.STRING,
+                  description: 'Must be "4-Track" or "6-Track"',
+                },
+                bpm: { type: Type.INTEGER },
+                studioInstructions: { type: Type.STRING },
+                sceneTitle: { type: Type.STRING },
+                sceneDesc: { type: Type.STRING },
+                visualStyle: {
+                  type: Type.STRING,
+                  description:
+                    'Detected from prompt. Must be one of: "Cinematic Movie", "Ultra Realistic", "3D Animation", "2D Cartoon"',
+                },
+                videoFormat: {
+                  type: Type.STRING,
+                  description:
+                    'Must be one of: "Movie", "Trailer", "Music Video", "Ad Video", "Social Reel", "Kids Lesson", "AI Story"',
+                },
+                dialogue: { type: Type.STRING },
+                actorDialogues: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+              },
+              required: [
+                'remixStyle',
+                'trackMode',
+                'bpm',
+                'studioInstructions',
+                'sceneTitle',
+                'sceneDesc',
+                'visualStyle',
+                'videoFormat',
+                'dialogue',
+                'actorDialogues',
+              ],
+            },
+          },
+          required: ['reply', 'plan'],
+        },
       },
     });
 
-    const reply = response.text?.trim();
-    if (!reply) {
+    const rawText = response.text?.trim();
+    if (!rawText) {
       return res.status(502).json({ error: 'Empty response returned from Gemini.' });
     }
-    return res.json({ reply });
+    const parsed = JSON.parse(rawText);
+    return res.json(parsed);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to reach AI Director.';
+    const message = err instanceof Error ? err.message : 'Failed to reach SONOX AI.';
     console.error('Error in /api/agent-chat:', err);
     return res.status(500).json({ error: message });
   }
