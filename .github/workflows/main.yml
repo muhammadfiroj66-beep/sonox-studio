@@ -44,13 +44,24 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Set SONOX Studio App Icon
+        run: |
+          LOGO_FILE=$(find . -maxdepth 1 \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) | head -n 1)
+          if [ -n "$LOGO_FILE" ]; then
+            for dir in android/app/src/main/res/mipmap-*; do
+              cp "$LOGO_FILE" "$dir/ic_launcher.png"
+              cp "$LOGO_FILE" "$dir/ic_launcher_round.png"
+              cp "$LOGO_FILE" "$dir/ic_launcher_foreground.png"
+            done
+          fi
+
       - name: Build Debug APK
         env:
           JAVA_HOME: ${{ steps.setup-java.outputs.path }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug -Dorg.gradle.java.home="${{ steps.setup-java.outputs.path }}"
+          ./gradlew assembleDebug -Dorg.gradle.jvmargs="-Xmx4g"
 
       - name: Upload SONOX Studio APK
         uses: actions/upload-artifact@v4
