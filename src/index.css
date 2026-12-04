@@ -73,3 +73,9 @@ input[type="range"].sonox-slider::-moz-range-thumb {
   border: 2px solid #f4f2fa;
   box-shadow: 0 0 12px var(--thumb-glow, rgba(168, 85, 247, 0.7));
 }
+img[src^="data:image"],
+video {
+  object-fit: contain !important;
+  background-color: #0b0912;
+}
+
