@@ -1,183 +1,232 @@
-import { VisualStyle } from '../types';
+const FAL_KEY_STORAGE = 'sonox_fal_api_key';
 
-export const FAL_KEY_STORAGE_KEY = 'sonox_fal_api_key';
-
-export type FalEndpoint =
-  | 'fal-ai/ace-step'
-  | 'fal-ai/ace-step/audio-to-audio'
-  | 'fal-ai/stable-audio-25/text-to-audio'
-  | 'fal-ai/minimax/video-01'
-  | 'fal-ai/minimax/video-01/image-to-video'
-  | 'fal-ai/kling-video/v3/pro/text-to-video'
-  | 'fal-ai/kling-video/v3/pro/image-to-video'
-  | 'fal-ai/ltx-video';
-
-export function detectVisualStyle(text: string): VisualStyle {
-  const lower = text.toLowerCase();
-  if (
-    lower.includes('3d') ||
-    lower.includes('pixar') ||
-    lower.includes('cgi') ||
-    lower.includes('blender') ||
-    lower.includes('3d animation')
-  ) {
-    return '3D Animation';
-  }
-  if (
-    lower.includes('cartoon') ||
-    lower.includes('2d') ||
-    lower.includes('anime') ||
-    lower.includes('comic') ||
-    lower.includes('illustrated')
-  ) {
-    return '2D Cartoon';
-  }
-  if (
-    lower.includes('ultra realistic') ||
-    lower.includes('photorealistic') ||
-    lower.includes('realistic') ||
-    lower.includes('real life') ||
-    lower.includes('live action') ||
-    lower.includes('dslr')
-  ) {
-    return 'Ultra Realistic';
-  }
-  return 'Cinematic Movie';
+export function getFalApiKey(): string {
+  return (localStorage.getItem(FAL_KEY_STORAGE) || '').trim();
 }
 
-export function getVisualStylePromptBoost(style: VisualStyle): string {
-  switch (style) {
-    case '3D Animation':
-      return 'Stylized 3D CGI feature animation, Pixar-grade expressive character facial rigging, rich subsurface scattering, volumetric studio rim light, smooth fluid motion';
-    case '2D Cartoon':
-      return 'Vibrant hand-drawn 2D animated film style, expressive cel-shaded linework, dynamic color palette, smooth traditional frame motion';
-    case 'Ultra Realistic':
-      return 'Ultra realistic live-action 8K photography look, natural skin texture, shallow depth of field, authentic natural lighting, documentary realism';
-    case 'Cinematic Movie':
-    default:
-      return 'Cinematic 35mm film production, anamorphic lens bokeh, dramatic chiaroscuro lighting, rich color grading, steady cinema camera motion';
-  }
+export function setFalApiKey(key: string): void {
+  localStorage.setItem(FAL_KEY_STORAGE, key.trim());
 }
 
-export function getSavedFalKey(): string {
-  try {
-    return localStorage.getItem(FAL_KEY_STORAGE_KEY)?.trim() ?? '';
-  } catch {
-    return '';
-  }
+export function hasFalApiKey(): boolean {
+  return getFalApiKey().length > 5;
 }
 
-export function saveFalKey(key: string): void {
-  try {
-    const trimmed = key.trim();
-    if (trimmed) {
-      localStorage.setItem(FAL_KEY_STORAGE_KEY, trimmed);
-    } else {
-      localStorage.removeItem(FAL_KEY_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
+function extractMediaUrl(obj: any): string | null {
+  if (!obj) return null;
+  if (typeof obj === 'string' && obj.startsWith('http')) return obj;
+  return (
+    obj?.video?.url ||
+    obj?.data?.video?.url ||
+    obj?.output?.video?.url ||
+    obj?.audio?.url ||
+    obj?.data?.audio?.url ||
+    obj?.audio_file?.url ||
+    obj?.data?.audio_file?.url ||
+    obj?.output?.audio?.url ||
+    obj?.image?.url ||
+    obj?.images?.[0]?.url ||
+    obj?.data?.images?.[0]?.url ||
+    obj?.url ||
+    null
+  );
 }
 
-export async function runFalGeneration<T = Record<string, unknown>>(params: {
-  endpoint: FalEndpoint;
-  input: Record<string, unknown>;
-  falKey: string;
-  onStatus?: (status: string) => void;
-}): Promise<T> {
-  const { endpoint, input, falKey, onStatus } = params;
-  const trimmedKey = falKey.trim();
-  if (!trimmedKey) {
-    throw new Error('fal.ai API key is required. Tap the Settings gear icon to save your key.');
-  }
+async function uploadDataUriToFal(dataUri: string, apiKey: string): Promise<string> {
+  if (!dataUri.startsWith('data:')) return dataUri;
+  const [meta, base64] = dataUri.split(',');
+  const mimeMatch = meta.match(/data:(.*?);base64/);
+  const contentType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const ext = contentType.split('/')[1] || 'jpg';
 
-  onStatus?.('Submitting to fal.ai...');
-
-  const submitRes = await fetch('/api/fal/submit', {
+  const initRes = await fetch('https://fal.ai', {
     method: 'POST',
     headers: {
+      Authorization: `Key ${apiKey}`,
       'Content-Type': 'application/json',
-      'x-fal-key': trimmedKey,
     },
-    body: JSON.stringify({ endpoint, input }),
+    body: JSON.stringify({
+      file_name: `sonox_actor_${Date.now()}.${ext}`,
+      content_type: contentType,
+    }),
   });
 
-  const submitData = (await submitRes.json().catch(() => ({}))) as {
-    request_id?: string;
-    status?: string;
-    error?: string;
-  };
+  if (!initRes.ok) return dataUri;
 
-  if (!submitRes.ok) {
-    throw new Error(submitData.error || `Submission failed (${submitRes.status})`);
+  const { upload_url, file_url } = await initRes.json();
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
   }
 
-  const requestId = submitData.request_id;
-  if (!requestId) {
-    return submitData as unknown as T;
-  }
+  const putRes = await fetch(upload_url, {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType },
+    body: bytes,
+  });
 
-  const maxPolls = 180;
-  for (let attempt = 0; attempt < maxPolls; attempt++) {
-    await new Promise((r) => setTimeout(r, 2000));
-
-    const pollRes = await fetch(
-      `/api/fal/status?endpoint=${encodeURIComponent(endpoint)}&requestId=${encodeURIComponent(requestId)}`,
-      {
-        headers: {
-          'x-fal-key': trimmedKey,
-        },
-      }
-    );
-
-    const pollData = (await pollRes.json().catch(() => ({}))) as {
-      status?: string;
-      data?: T;
-      error?: string;
-      queue_position?: number;
-    };
-
-    if (!pollRes.ok) {
-      throw new Error(pollData.error || `Status check failed (${pollRes.status})`);
-    }
-
-    if (pollData.status === 'COMPLETED' && pollData.data) {
-      onStatus?.('Completed');
-      return pollData.data;
-    }
-
-    if (pollData.status === 'IN_QUEUE') {
-      const pos = typeof pollData.queue_position === 'number' ? ` (#${pollData.queue_position + 1})` : '';
-      onStatus?.(`In Queue${pos}...`);
-    } else if (pollData.status === 'IN_PROGRESS') {
-      onStatus?.('Generating on fal.ai...');
-    }
-  }
-
-  throw new Error('Generation timed out while waiting for fal.ai.');
+  return putRes.ok && file_url ? file_url : dataUri;
 }
 
-export async function downloadMediaAsset(url: string, filename: string): Promise<void> {
+async function callFalQueue(modelId: string, input: Record<string, any>): Promise<any> {
+  const apiKey = getFalApiKey();
+  if (!apiKey) {
+    throw new Error('Please save your fal.ai API Key in Settings first.');
+  }
+
+  const queueRes = await fetch(`https://fal.run{modelId}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Key ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+
+  if (!queueRes.ok) {
+    const errText = await queueRes.text();
+    throw new Error(`fal.ai (${queueRes.status}): ${errText.slice(0, 120)}`);
+  }
+
+  const queueData = await queueRes.json();
+  const directUrl = extractMediaUrl(queueData);
+  if (directUrl) return queueData;
+
+  const statusUrl = queueData?.status_url;
+  const responseUrl = queueData?.response_url;
+  if (!statusUrl || !responseUrl) return queueData;
+
+  for (let i = 0; i < 80; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const stRes = await fetch(statusUrl, {
+      headers: { Authorization: `Key ${apiKey}` },
+    });
+    const st = await stRes.json();
+    if (st?.status === 'COMPLETED') {
+      const finalRes = await fetch(responseUrl, {
+        headers: { Authorization: `Key ${apiKey}` },
+      });
+      return await finalRes.json();
+    }
+    if (st?.status === 'FAILED') {
+      throw new Error(st?.error || 'fal.ai generation failed.');
+    }
+  }
+
+  throw new Error('Generation timed out. Please try again.');
+}
+
+export async function generateFalVideo(params: {
+  prompt: string;
+  imageUrl?: string;
+  duration?: string;
+}): Promise<string> {
+  const apiKey = getFalApiKey();
+  let finalImageUrl = params.imageUrl;
+  if (finalImageUrl && finalImageUrl.startsWith('data:')) {
+    finalImageUrl = await uploadDataUriToFal(finalImageUrl, apiKey);
+  }
+
+  const hasImage = Boolean(finalImageUrl && (finalImageUrl.startsWith('http') || finalImageUrl.startsWith('data:')));
+
+  const attempts: Array<{ model: string; body: Record<string, any> }> = hasImage
+    ? [
+        {
+          model: 'fal-ai/kling-video/v1.6/standard/image-to-video',
+          body: {
+            prompt: params.prompt,
+            image_url: finalImageUrl,
+            duration: '5',
+          },
+        },
+        {
+          model: 'fal-ai/minimax/video-01/image-to-video',
+          body: {
+            prompt: params.prompt,
+            image_url: finalImageUrl,
+          },
+        },
+        {
+          model: 'fal-ai/ltx-video/image-to-video',
+          body: {
+            prompt: params.prompt,
+            image_url: finalImageUrl,
+          },
+        },
+      ]
+    : [
+        {
+          model: 'fal-ai/ltx-video',
+          body: { prompt: params.prompt },
+        },
+      ];
+
+  let lastError = 'No video URL returned.';
+  for (const attempt of attempts) {
+    try {
+      const result = await callFalQueue(attempt.model, attempt.body);
+      const url = extractMediaUrl(result);
+      if (url) return url;
+    } catch (err: any) {
+      lastError = err?.message || lastError;
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+export async function generateFalMusic(params: {
+  prompt: string;
+  audioUrl?: string;
+  duration?: number;
+}): Promise<string> {
+  const attempts: Array<{ model: string; body: Record<string, any> }> = [
+    {
+      model: 'fal-ai/stable-audio',
+      body: {
+        prompt: params.prompt,
+        seconds_total: Math.min(Math.max(params.duration || 30, 10), 47),
+      },
+    },
+    {
+      model: 'fal-ai/ace-step',
+      body: {
+        tags: params.prompt,
+        duration: Math.min(Math.max(params.duration || 30, 10), 120),
+      },
+    },
+  ];
+
+  let lastError = 'No audio URL returned.';
+  for (const attempt of attempts) {
+    try {
+      const result = await callFalQueue(attempt.model, attempt.body);
+      const url = extractMediaUrl(result);
+      if (url) return url;
+    } catch (err: any) {
+      lastError = err?.message || lastError;
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+export async function generateFalDirectorReply(userMessage: string): Promise<string> {
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('Direct fetch failed');
-    const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(objectUrl);
+    const result = await callFalQueue('fal-ai/any-llm', {
+      model: 'google/gemini-flash-1.5',
+      prompt: userMessage,
+      system_prompt:
+        'You are SONOX AI Studio Director. Reply warmly in the exact same language (Hindi, Hinglish, or English) confirming the music/video plan and telling the user which studio button to click.',
+    });
+    return (
+      result?.output ||
+      result?.data?.output ||
+      result?.text ||
+      'Aapka plan ready hai! Neeche diye gaye Studio button par click karke apna gaana aur video generate karein.'
+    );
   } catch {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    return 'Aapka plan ready hai! Neeche diye gaye Studio button par click karke apna gaana aur video generate karein.';
   }
 }
