@@ -50,12 +50,25 @@ jobs:
           if [ -n "$LOGO_FILE" ]; then
             find android/app/src/main/res -name "ic_launcher*.xml" -delete
             find android/app/src/main/res -name "ic_launcher*.png" -delete
+            python3 -c '
+          import glob, os
+          from PIL import Image
+          files = [f for f in os.listdir(".") if f.lower().endswith((".png",".jpg",".jpeg",".webp"))]
+          if files:
+              img = Image.open(files[0]).convert("RGBA").resize((192, 192))
+              for d in ["mdpi","hdpi","xhdpi","xxhdpi","xxxhdpi"]:
+                  p = f"android/app/src/main/res/mipmap-{d}"
+                  os.makedirs(p, exist_ok=True)
+                  for name in ["ic_launcher.png","ic_launcher_round.png","ic_launcher_foreground.png"]:
+                      img.save(os.path.join(p, name), "PNG")
+          ' || (
             for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
               mkdir -p "$dir"
-              convert "$LOGO_FILE" -resize 192x192 "$dir/ic_launcher.png"
-              convert "$LOGO_FILE" -resize 192x192 "$dir/ic_launcher_round.png"
-              convert "$LOGO_FILE" -resize 192x192 "$dir/ic_launcher_foreground.png"
+              cp "$LOGO_FILE" "$dir/ic_launcher.png"
+              cp "$LOGO_FILE" "$dir/ic_launcher_round.png"
+              cp "$LOGO_FILE" "$dir/ic_launcher_foreground.png"
             done
+          )
           fi
 
       - name: Build Debug APK
