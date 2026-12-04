@@ -387,3 +387,6 @@ export async function runFalGeneration(params: {
 
   throw new Error(lastError);
 }
+export const getSavedFalKey = getFalApiKey;
+export const saveFalKey = setFalApiKey;
+
